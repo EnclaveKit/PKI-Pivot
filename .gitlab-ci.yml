@@ -26,13 +26,20 @@ variables:
 container_build:
   stage: build
   image: quay.io/buildah/stable:latest
+  secrets:
+    DOCKERHUB_TOKEN:
+      gitlab_secrets_manager:
+        name: DOCKERHUB_TOKEN
+      file: false
   variables:
     STORAGE_DRIVER: vfs          # no overlayfs/privileges needed on shared runners
     BUILDAH_ISOLATION: chroot
     DOCKERHUB_REGISTRY: docker.io
     IMAGE: $DOCKERHUB_REGISTRY/$DOCKERHUB_NAMESPACE/$DOCKERHUB_IMAGE_NAME
   before_script:
-    - echo "$DOCKERHUB_TOKEN" | buildah login --username "$DOCKERHUB_USERNAME" --password-stdin "$DOCKERHUB_REGISTRY"
+    - test -n "${DOCKERHUB_USERNAME:-}" || { echo "DOCKERHUB_USERNAME is unavailable" >&2; exit 1; }
+    - test -n "${DOCKERHUB_TOKEN:-}" || { echo "DOCKERHUB_TOKEN is unavailable" >&2; exit 1; }
+    - printf '%s' "$DOCKERHUB_TOKEN" | buildah login --username "$DOCKERHUB_USERNAME" --password-stdin "$DOCKERHUB_REGISTRY"
   script:
     - |
       set -eu
