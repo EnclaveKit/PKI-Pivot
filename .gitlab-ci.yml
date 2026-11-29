@@ -8,12 +8,84 @@
 stages:
 - test
 - secret-detection
+- build
 sast:
   stage: test
 include:
 - template: Security/SAST.gitlab-ci.yml
 - template: Security/Secret-Detection.gitlab-ci.yml
-variables:
-  SECRET_DETECTION_ENABLED: 'true'
 secret_detection:
   stage: secret-detection
+
+variables:
+  SECRET_DETECTION_ENABLED: 'true'
+
+# Build the container image and publish it to this project's GitLab registry.
+#   main branch      -> :latest, :main, :<package.json version>-<short-sha>
+#   tag vX.Y.Z       -> :X.Y.Z, :X.Y, :X   (tag must match package.json version)
+container_build:
+  stage: build
+  image: quay.io/buildah/stable:latest
+  variables:
+    STORAGE_DRIVER: vfs          # no overlayfs/privileges needed on shared runners
+    BUILDAH_ISOLATION: chroot
+    DOCKERHUB_REGISTRY: docker.io
+    IMAGE: $DOCKERHUB_REGISTRY/$DOCKERHUB_NAMESPACE/$DOCKERHUB_IMAGE_NAME
+  before_script:
+    - echo "$DOCKERHUB_TOKEN" | buildah login --username "$DOCKERHUB_USERNAME" --password-stdin "$DOCKERHUB_REGISTRY"
+  script:
+    - |
+      set -eu
+
+      # Version declared in package.json
+      PKG_VERSION=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' pyproject.toml | head -n 1)
+      if [ -z "$PKG_VERSION" ]; then
+        echo "Could not read \"version\" from package.json" >&2
+        exit 1
+      fi
+
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        # Release: v1.2.3 -> 1.2.3, and it must agree with package.json
+        VERSION="${CI_COMMIT_TAG#v}"
+        if [ "$VERSION" != "$PKG_VERSION" ]; then
+          echo "Tag $CI_COMMIT_TAG does not match package.json version $PKG_VERSION" >&2
+          exit 1
+        fi
+        MAJOR="${VERSION%%.*}"
+        MINOR="${VERSION#*.}"; MINOR="${MINOR%%.*}"
+        TAGS="$VERSION $MAJOR.$MINOR $MAJOR"
+      else
+        # main: version comes from package.json
+        VERSION="$PKG_VERSION"
+        TAGS="latest main $VERSION-$CI_COMMIT_SHORT_SHA"
+      fi
+
+      echo "Image version: $VERSION"
+      echo "Image tags:    $TAGS"
+
+      set -- $TAGS      # intentional word splitting into positional args
+      FIRST="$1"
+
+      buildah build \
+        --file Containerfile \
+        --label org.opencontainers.image.version="$VERSION" \
+        --label org.opencontainers.image.source="$CI_PROJECT_URL" \
+        --label org.opencontainers.image.revision="$CI_COMMIT_SHA" \
+        --label org.opencontainers.image.created="$CI_JOB_STARTED_AT" \
+        --tag "$IMAGE:$FIRST" \
+        .
+
+      for t in "$@"; do
+        [ "$t" = "$FIRST" ] || buildah tag "$IMAGE:$FIRST" "$IMAGE:$t"
+      done
+      for t in "$@"; do
+        buildah push "$IMAGE:$t"
+      done
+  after_script:
+    - buildah logout "$DOCKERHUB_REGISTRY" || true
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH
+      when: manual
+      allow_failure: true
