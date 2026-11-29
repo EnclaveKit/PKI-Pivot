@@ -74,7 +74,7 @@ container_build:
       FIRST="$1"
 
       buildah build \
-        --file Containerfile \
+        --file Dockerfile \
         --label org.opencontainers.image.version="$VERSION" \
         --label org.opencontainers.image.source="$CI_PROJECT_URL" \
         --label org.opencontainers.image.revision="$CI_COMMIT_SHA" \
