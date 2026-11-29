@@ -64,7 +64,7 @@ container_build:
       else
         # main: version comes from package.json
         VERSION="$PKG_VERSION"
-        TAGS="latest main $VERSION-$CI_COMMIT_SHORT_SHA"
+        TAGS="latest $VERSION $VERSION-$CI_COMMIT_SHORT_SHA"
       fi
 
       echo "Image version: $VERSION"
