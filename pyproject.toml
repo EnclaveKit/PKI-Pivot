@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pki-pivot"
-version = "0.0.1"
+version = "0.0.2"
 description = "PKI-Pivot - CSP VM instance-role credential proxy with mutual-TLS token issuer"
 authors = [
     {name = "Joseph Paz", email = "commits@paz-it.com"},
